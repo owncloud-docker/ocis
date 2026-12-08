@@ -8,6 +8,38 @@ on:
   schedule:
     - cron: 0 0 * * 0
 
+env:
+  # One entry per release line; `prepare` turns this list into the build matrix.
+  #
+  # `latest` must always stay on the newest stable release entry. Release
+  # candidates are not stable: they get the exact version tag only, so no
+  # floating `9.0`/`9`/`latest` until 9.0.0 final ships.
+  #
+  # `private: true` builds the release from the private owncloud/ocis-private
+  # instead of owncloud/ocis (embargo process: patch releases are tagged there and
+  # published to owncloud/ocis two weeks later). Such an entry needs the
+  # OCIS_PRIVATE_READ_TOKEN secret (read access to owncloud/ocis-private) and is
+  # built without the GHA cache: this repository is public, and the cache would
+  # hold the clone layer with the private source. Where no token is available,
+  # e.g. on pull requests from forks, private entries are left out of the matrix.
+  RELEASES: |
+    - version: "9.0.0-rc.3"
+      dir: "v9"
+      trivy-ignore: "v9/9.0/.trivyignore"
+      extra-tags: ""
+    - version: "8.2.4"
+      dir: "v8"
+      trivy-ignore: "v8/8.2/.trivyignore"
+      extra-tags: |
+        8.2
+        8
+        latest
+    - version: "8.0.11"
+      dir: "v8"
+      trivy-ignore: "v8/8.0/.trivyignore"
+      extra-tags: |
+        8.0
+
 jobs:
   lint:
     uses: owncloud-docker/ubuntu/.github/workflows/lint-editorconfig.yml@master
@@ -16,10 +48,22 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       date: ${{ steps.resolve.outputs.date }}
+      releases: ${{ steps.releases.outputs.releases }}
     steps:
       - name: Resolve date stamp
         id: resolve
         run: echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve release matrix
+        id: releases
+        env:
+          CAN_READ_PRIVATE: ${{ secrets.OCIS_PRIVATE_READ_TOKEN != '' }}
+        run: |
+          releases=$(yq -o=json -I=0 '.' <<<"$RELEASES")
+          if [ "$CAN_READ_PRIVATE" != "true" ]; then
+            releases=$(jq -c '[.[] | select(.private != true)]' <<<"$releases")
+          fi
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
 
   build:
     needs: [lint, prepare]
@@ -33,8 +77,10 @@ jobs:
       docker-build-args: |
         VERSION=${{ matrix.release.version }}
         REVISION=${{ github.sha }}
-      docker-cache-from: type=gha
-      docker-cache-to: type=gha,mode=max
+        OCIS_REPO=${{ matrix.release.private && 'owncloud/ocis-private' || 'owncloud/ocis' }}
+      # No GHA cache for private entries: the cache would hold the private source.
+      docker-cache-from: ${{ !matrix.release.private && 'type=gha' || '' }}
+      docker-cache-to: ${{ !matrix.release.private && 'type=gha,mode=max' || '' }}
       trivy-ignore-files: .trivyignore,${{ matrix.release.trivy-ignore }}
       docker-extra-tags: |
         ${{ matrix.release.extra-tags }}
@@ -47,6 +93,9 @@ jobs:
       push: ${{ github.event_name != 'pull_request' }}
     secrets:
       docker-hub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # BuildKit secret `github_token`, used by the Dockerfiles' clone step. Only
+      # passed to private entries; public builds clone owncloud/ocis anonymously.
+      docker-secrets: ${{ matrix.release.private && format('github_token={0}', secrets.OCIS_PRIVATE_READ_TOKEN) || '' }}
 
     strategy:
       # Each release line is scanned against its own binary, so one line's Trivy
@@ -54,26 +103,7 @@ jobs:
       # red leg cancels the rest mid-build, hiding whether they would have passed.
       fail-fast: false
       matrix:
-        release:
-          # `latest` must always stay on the newest stable release entry.
-          # Release candidates are not stable: they get the exact version tag
-          # only, so no floating `9.0`/`9`/`latest` until 9.0.0 final ships.
-          - version: "9.0.0-rc.3"
-            dir: "v9"
-            trivy-ignore: "v9/9.0/.trivyignore"
-            extra-tags: ""
-          - version: "8.2.4"
-            dir: "v8"
-            trivy-ignore: "v8/8.2/.trivyignore"
-            extra-tags: |
-              8.2
-              8
-              latest
-          - version: "8.0.11"
-            dir: "v8"
-            trivy-ignore: "v8/8.0/.trivyignore"
-            extra-tags: |
-              8.0
+        release: ${{ fromJSON(needs.prepare.outputs.releases) }}
 
   update-docker-hub-description:
     needs: build

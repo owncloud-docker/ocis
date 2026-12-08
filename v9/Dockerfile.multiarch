@@ -12,9 +12,30 @@ RUN apk add --no-cache bash nodejs npm curl git make
 
 RUN npm install -g pnpm@10.28.1
 
-RUN git clone --depth 1 --branch "${GIT_REF}" https://github.com/owncloud/ocis.git /build && \
+# Source repository. Release lines under the embargo process are built from the
+# private owncloud/ocis-private; everything else from public owncloud/ocis.
+ARG OCIS_REPO="owncloud/ocis"
+
+# A read token for a private OCIS_REPO arrives as the BuildKit secret
+# `github_token`. It is mounted only for this RUN and never written to a layer,
+# the image or the build cache. It is passed as an HTTP header (the mechanism
+# actions/checkout uses), so it never appears in a URL, in .git/config or in a
+# git error message. A private OCIS_REPO without a token fails here instead of
+# building something else.
+RUN --mount=type=secret,id=github_token \
+    set -e; \
+    if [ -s /run/secrets/github_token ]; then \
+      auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$(cat /run/secrets/github_token)" | base64 | tr -d '\n')"; \
+    elif [ "${OCIS_REPO}" != "owncloud/ocis" ]; then \
+      echo "OCIS_REPO=${OCIS_REPO} needs the github_token build secret" >&2; \
+      exit 1; \
+    else \
+      auth=""; \
+    fi; \
+    git -c "http.https://github.com/.extraheader=${auth}" \
+      clone --depth 1 --branch "${GIT_REF}" "https://github.com/${OCIS_REPO}.git" /build; \
     if [ -n "${GIT_SHA}" ]; then \
-      git -C /build fetch --depth 1 origin "${GIT_SHA}" && \
+      git -C /build -c "http.https://github.com/.extraheader=${auth}" fetch --depth 1 origin "${GIT_SHA}"; \
       git -C /build checkout --detach FETCH_HEAD; \
     fi
 
