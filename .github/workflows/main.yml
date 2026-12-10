@@ -37,9 +37,10 @@ env:
       extra-tags: |
         8.2
         8
-    - version: "8.0.11"
+    - version: "8.0.12"
       dir: "v8"
       trivy-ignore: "v8/8.0/.trivyignore"
+      private: true
       extra-tags: |
         8.0
 
