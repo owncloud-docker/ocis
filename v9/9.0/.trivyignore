@@ -7,3 +7,8 @@
 # configured OIDC authorities, so it is not attacker-reachable here. Re-check when
 # lico moves to go-jose/v4.
 CVE-2026-116587 exp:2027-03-31
+
+# golang.org/x/net v0.62.0 — fixed in 0.64.0, which oCIS master already uses.
+# Will be cleared by the next patch release of this line.
+CVE-2026-97044 exp:2027-03-31
+CVE-2026-97047 exp:2027-03-31
