@@ -26,7 +26,6 @@ env:
     - version: "9.0.0"
       dir: "v9"
       trivy-ignore: "v9/9.0/.trivyignore"
-      private: true
       extra-tags: |
         9.0
         9
