@@ -26,7 +26,6 @@ env:
     - version: "9.0.0"
       dir: "v9"
       trivy-ignore: "v9/9.0/.trivyignore"
-      private: true
       extra-tags: |
         9.0
         9
@@ -40,7 +39,6 @@ env:
     - version: "8.0.12"
       dir: "v8"
       trivy-ignore: "v8/8.0/.trivyignore"
-      private: true
       extra-tags: |
         8.0
 
